@@ -91,8 +91,8 @@ const handleAuth = async (url: URL, env: Env) => {
   });
 };
 
-const callbackScriptResponse = (token: string) => {
-  const payload = JSON.stringify(JSON.stringify({ token }));
+const callbackScriptResponse = (token: unknown) => {
+  const payload = JSON.stringify({ token });
 
   return new Response(
     `<!DOCTYPE html>
@@ -103,18 +103,31 @@ const callbackScriptResponse = (token: string) => {
 </head>
 <body>
   <p>Authorizing Decap...</p>
-  <script>
-    const payload = ${payload};
 
-    if (window.opener) {
-      window.opener.postMessage(
-        'authorization:github:success:' + payload,
-        '*'
-      );
-      window.close();
-    } else {
-      document.body.textContent = 'Authorization completed. You can close this window.';
-    }
+  <script>
+    (function () {
+      if (!window.opener) {
+        document.body.textContent =
+          'Authorization completed, but no CMS window was found. You can close this window.';
+        return;
+      }
+
+      const payload = ${JSON.stringify(payload)};
+
+      const receiveMessage = function () {
+        window.opener.postMessage(
+          'authorization:github:success:' + payload,
+          '*'
+        );
+
+        window.removeEventListener('message', receiveMessage, false);
+        window.close();
+      };
+
+      window.addEventListener('message', receiveMessage, false);
+
+      window.opener.postMessage('authorizing:github', '*');
+    })();
   </script>
 </body>
 </html>`,
@@ -122,6 +135,7 @@ const callbackScriptResponse = (token: string) => {
       headers: {
         'Content-Type': 'text/html; charset=UTF-8',
         'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
       },
     }
   );
